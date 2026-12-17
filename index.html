@@ -3439,6 +3439,9 @@ window.addEventListener('beforeunload',e=>{if(V.view==='editor'&&V.dirty){e.prev
 /* v82 · faixa medida (mínimo/máximo) usada pela simulação de R&R. Sem faixa informada (ex.: dados de
    exemplo), usa 8%–92% da tolerância. rawMin/rawMax preservam as casas decimais digitadas. */
 let SIMSTEP=NaN;
+/* v95 · as CASAS DECIMAIS DO ESTUDO mandam em toda simulação. A resolução do instrumento só é usada
+   como degrau quando cabe nessas casas (ex.: 0,005 com 3 casas); nunca acrescenta casas. */
+function simStep(s,rIns){const u=10**-decimalPlaces(s);if(ok(rIns)&&rIns>0){const k=rIns/u;if(k>=1-1e-6&&Math.abs(Math.round(k)-k)<1e-6)return rIns}return u}
 function simFaixaOf(s){const f=s&&s.simFaixa;
   if(f&&ok(num(f.min))&&ok(num(f.max))&&num(f.max)>num(f.min))return{mn:num(f.min),mx:num(f.max),rawMin:String(f.min),rawMax:String(f.max),user:true};
   const lo=num(s.lie),hi=num(s.lse);if(!(ok(lo)&&ok(hi)&&hi>lo))return null;const T=hi-lo,dg=decimalPlaces(s);
@@ -3448,15 +3451,11 @@ function simFaixaOf(s){const f=s&&s.simFaixa;
    minSteps degraus (gage mais fino — prática AIAG: resolução ≤ 1/10 da variação). */
 function simGrid(s,fx,minSteps,tune){tune=tune||{};const dg=decimalPlaces(s);
   const ins=(typeof instrOf==='function')?(instrOf(s)||(typeof instrDisp==='function'?instrDisp(s):null)):null,rIns=ins?num(ins.resolucao):NaN;
-  const decOfS=x=>{const t=String(x==null?'':x).trim();return (t.split(/[.,]/)[1]||'').length};
-  const decOfStep=x=>{let k=0;while(k<10&&Math.abs(Math.round(x*10**k)-x*10**k)>1e-7)k++;return k};
-  const fxDec=Math.max(decOfS(fx.rawMin),decOfS(fx.rawMax)),resK=ok(rIns)&&rIns>0;
-  /* v90: o degrau NUNCA fica mais fino que a resolução do instrumento (sem refinar para "aprovar") */
-  let step=resK?rIns:10**-dg;if(!resK&&fxDec>decOfStep(step))step=10**-fxDec;
-  const onGrid=x=>Math.abs(Math.round(x/step)*step-x)<step*1e-6;
-  if(!onGrid(fx.mn)||!onGrid(fx.mx)){if(resK){const a=Math.ceil(fx.mn/step-1e-9)*step,b=Math.floor(fx.mx/step+1e-9)*step;if(b>a){fx.mn=a;fx.mx=b}}else step=10**-Math.max(fxDec,decOfStep(step))}
-  const dec=Math.min(8,Math.max(dg,decOfStep(step),resK?0:fxDec));SIMSTEP=step;
-  return{step,dec,qv:x=>(Math.round(x/step)*step).toFixed(dec)}}
+  const step=simStep(s,rIns);
+  let a=Math.ceil(fx.mn/step-1e-6)*step,b=Math.floor(fx.mx/step+1e-6)*step;
+  if(!(b>a)){a=Math.round(fx.mn/step)*step;b=a+step} /* faixa menor que o degrau */
+  fx.mn=+a.toFixed(dg);fx.mx=+b.toFixed(dg);SIMSTEP=step;
+  return{step,dec:dg,qv:x=>(Math.round(x/step)*step).toFixed(dg)}}
 function simVals(s){const d=s.dados||{};const A=x=>Array.isArray(x)?x.flat(2):[];
   const a=s.tipo==='est'?A(d.m):s.tipo==='atr'?A(d.refVal):A(d.v);return a.map(num).filter(ok)}
 function simInRange(s){if(s.tipo!=='rr'&&!s.simFaixa)return true;const f=simFaixaOf(s);if(!f)return true;const a=simVals(s);
@@ -3494,8 +3493,8 @@ function simRRok(s,R){if(!R||R.status!=='Aprovado'||!R.m)return false;const gV=+
      if(+d.g<20){d.g=20;normalize(s)}
      // CHÃO DE FÁBRICA: leitura quantizada no degrau do instrumento, repetibilidade σ ≈ 1,0–1,6 degraus (limitada a
      // 9% da tolerância), deriva lenta (desgaste/temperatura) e oscilação entre subgrupos com AR(1); coleta semanal com data/hora.
-     const ins=(typeof instrOf==='function')?(instrOf(s)||(typeof instrDisp==='function'?instrDisp(s):null)):null,rIns=ins?num(ins.resolucao):NaN,step=RG?RG.step:(ok(rIns)&&rIns>0?rIns:resolution);
-     const stepDec=RG?RG.dec:Math.max(digits,(String(step).split('.')[1]||'').length);
+     const ins=(typeof instrOf==='function')?(instrOf(s)||(typeof instrDisp==='function'?instrDisp(s):null)):null,rIns=ins?num(ins.resolucao):NaN,step=RG?RG.step:simStep(s,rIns);
+     const stepDec=digits;
      const qv=x=>(Math.round(x/step)*step).toFixed(stepDec);
      let sigma=step*(q==='bad'?.55+.25*Math.random():1+.6*Math.random());if(ok(T)&&T>0)sigma=Math.max(step*.5,Math.min(sigma,T*(q==='bad'?.06:.09)));if(tune.sig)sigma*=tune.sig;
      const gN=d.m.length,half=(gN-1)/2||1,attn=Math.min(att,20),cap=q==='bad'?1.25:q==='mid'?(attn>15?1.4:2.0):(attn>3?1.2:1.6);
@@ -3514,8 +3513,8 @@ function simRRok(s,R){if(!R||R.status!=='Aprovado'||!R.m)return false;const gV=+
      // Sem LIE/LSE: faixa de trabalho simétrica de ±5% do padrão para viabilizar %Tendência e %EV (preenchimento automático, revisável).
      if(!ok(T)&&ref>0){s.lie=r(ref*.95);s.lse=r(ref*1.05)}
      // Degrau de leitura = resolução do instrumento (se cadastrada) ou 10^-casas. Leituras são múltiplos desse degrau (como num display real).
-     const ins=(typeof instrOf==='function')?(instrOf(s)||(typeof instrDisp==='function'?instrDisp(s):null)):null,rIns=ins?num(ins.resolucao):NaN,step=RG?RG.step:(ok(rIns)&&rIns>0?rIns:resolution);
-     const stepDec=RG?RG.dec:Math.max(digits,(String(step).split('.')[1]||'').length);
+     const ins=(typeof instrOf==='function')?(instrOf(s)||(typeof instrDisp==='function'?instrDisp(s):null)):null,rIns=ins?num(ins.resolucao):NaN,step=RG?RG.step:simStep(s,rIns);
+     const stepDec=digits;
      // Dispersão (repetibilidade) típica de um instrumento digital de bancada: ~0,7 degrau; limitada a ≈1,5% da tolerância quando houver LIE/LSE.
      // Nunca depende do valor nominal (um padrão de 3475,00 não varia 0,01% = 0,35 só por ser grande).
      // Chão de fábrica: repetibilidade de 0,9 a 1,6 degrau (limitada a 1,5% da tolerância), tendência do instrumento ~N(0; 0,25σ),
@@ -3538,8 +3537,8 @@ function simRRok(s,R){if(!R||R.status!=='Aprovado'||!R.m)return false;const gV=+
      if(!ok(T)&&valid.length>=2){s.lie=r(min-(max-min)*.1);s.lse=r(max+(max-min)*.1)}
       d.refs=d.refs.map((v,i)=>ok(num(v))?v:(valid.length>=2?r(min+(max-min)*(i+.5)/d.g):r(lo+T*(i+.5)/d.g)));
       // Leituras = referência + bias aleatório pequeno (sem inclinação) + repetibilidade típica do instrumento; múltiplos do degrau de leitura.
-      const ins=(typeof instrOf==='function')?(instrOf(s)||(typeof instrDisp==='function'?instrDisp(s):null)):null,rIns=ins?num(ins.resolucao):NaN,step=RG?RG.step:(ok(rIns)&&rIns>0?rIns:resolution);
-      const stepDec=RG?RG.dec:Math.max(digits,(String(step).split('.')[1]||'').length);
+      const ins=(typeof instrOf==='function')?(instrOf(s)||(typeof instrDisp==='function'?instrDisp(s):null)):null,rIns=ins?num(ins.resolucao):NaN,step=RG?RG.step:simStep(s,rIns);
+      const stepDec=digits;
       let sigma=step*(.9+.7*Math.random());if(ok(T)&&T>0)sigma=Math.max(step*.5,Math.min(sigma,T*.015));if(tune.sig)sigma*=tune.sig;
       const series=(n,center,sig,step,dec)=>{const phi=.25,drift=gauss()*sig*.012;let e=gauss()*sig;return Array.from({length:n},(_,i)=>{e=phi*e+Math.sqrt(1-phi*phi)*gauss()*sig;return (Math.round((center+drift*(i-(n-1)/2)+e)/step)*step).toFixed(dec)})};
       const rn=d.refs.map(num),rmid=(Math.min(...rn)+Math.max(...rn))/2,rspan=Math.max(Math.max(...rn)-Math.min(...rn),1e-9),attn=Math.min(att,10);
@@ -3561,21 +3560,17 @@ function simRRok(s,R){if(!R||R.status!=='Aprovado'||!R.m)return false;const gV=+
      let mn=fx.mn,mxv=fx.mx,span=mxv-mn;
      const ins=(typeof instrOf==='function')?(instrOf(s)||(typeof instrDisp==='function'?instrDisp(s):null)):null,rIns=ins?num(ins.resolucao):NaN;
      const kSnap=(s.cfgSnap&&s.cfgSnap.k!=null)?+s.cfgSnap.k:+S.cfg.k,kk=[6,5.15].includes(+s.rrK)?+s.rrK:(kSnap===5.15?5.15:6);
-     const decOfS=x=>{const t=String(x==null?'':x).trim();return (t.split(/[.,]/)[1]||'').length};
-     const decOfStep=x=>{let k=0;while(k<10&&Math.abs(Math.round(x*10**k)-x*10**k)>1e-7)k++;return k};
-     const fxDec=Math.max(decOfS(fx.rawMin),decOfS(fx.rawMax));
-     /* v90: degrau = resolução do instrumento; nunca refina (antes gerava casas que o instrumento não lê) */
-     const resK=ok(rIns)&&rIns>0;let step=resK?rIns:resolution;
-     if(!resK&&fxDec>decOfStep(step))step=10**-fxDec;
-     const onGrid=x=>Math.abs(Math.round(x/step)*step-x)<step*1e-6;
-     if(!onGrid(mn)||!onGrid(mxv)){if(resK){const a=Math.ceil(mn/step-1e-9)*step,b=Math.floor(mxv/step+1e-9)*step;if(!(b>a))return fail('A faixa medida é menor que a resolução do instrumento ('+rIns+'). Amplie o mínimo/máximo.');mn=a;mxv=b;span=mxv-mn}else step=10**-Math.max(fxDec,decOfStep(step))}
-     const P=d.parts,attn=Math.min(att,40);
+      /* v95: degrau e casas seguem o estudo */
+      const step=simStep(s,rIns);
+      mn=+(Math.ceil(mn/step-1e-6)*step).toFixed(digits);mxv=+(Math.floor(mxv/step+1e-6)*step).toFixed(digits);span=mxv-mn;
+      if(!(span>0))return fail('A faixa mínimo–máximo é menor que o degrau de '+digits+' casa(s) decimal(is). Amplie a faixa ou aumente as casas do estudo.');
+const P=d.parts,attn=Math.min(att,40);
      const gT=(q==='mid'?.084:q==='bad'?.052:.066)+Math.random()*.012;
      const PV0=span*.92*(K3[P]||.32);
      let sg=Math.min(gT*PV0/Math.sqrt(1-gT*gT),gT*T/kk);
      if(tune.sig)sg*=tune.sig;
      SIMSTEP=step;
-     const stepDec=Math.min(8,Math.max(digits,fxDec,decOfStep(step)));
+     const stepDec=digits;
      const qv=x=>(Math.round(x/step)*step).toFixed(stepDec);
      const fmt=x=>(+x).toFixed(stepDec);
      const evS=sg*.88,avS=sg*.42*(tune.av||1),inS=sg*.2*(tune.av||1);
