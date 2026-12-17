@@ -633,7 +633,8 @@ label.l{font-size:11px;font-weight:700;color:var(--muted);display:block;margin-b
     <button class="nav" data-new="rr"><i class="fas fa-users"></i>R&amp;R Variável</button>
     <button class="nav" data-new="atr"><i class="fas fa-check-double"></i>R&amp;R Atributo</button>
     <div class="nav-s">Documentos</div>
-    <button class="nav" data-v="procedimento"><i class="fas fa-file-lines"></i>Procedimento</button>
+    <button class="nav" data-v="manual"><i class="fas fa-graduation-cap"></i>Manual de estudos</button>
+     <button class="nav" data-v="procedimento"><i class="fas fa-file-lines"></i>Procedimento</button>
     <div class="nav-s">Sistema</div>
     <button class="nav" data-v="exemplos"><i class="fas fa-book-open"></i>Exemplos do manual<span class="cnt">9</span></button>
     <button class="nav" data-v="validacao"><i class="fas fa-vial"></i>Validação do sistema</button>
@@ -1212,7 +1213,7 @@ function goBack(o={}){const v=(V.retView&&V.retView!=='editor')?V.retView:'estud
 function refresh(){updCnts();if(V.view==='dashboard')rDash();else if(V.view==='estudos')rList();else if(V.view==='procedimento')rProc();else if(V.view==='cronograma')rCron();else if(V.view==='anual')rAnual();else if(V.view==='familias')rFams() /* v75: Famílias também atualiza ao vivo (exclusões, nuvem, seed, preenchimento) */}
 function render(){killAll();$$('.nav').forEach(n=>n.classList.toggle('on',n.dataset.v===V.view||(V.view==='editor'&&n.dataset.new===V.edit?.tipo)));
   updCnts();
-  ({dashboard:rDash,estudos:rList,editor:rEditor,config:rCfg,procedimento:rProc,cronograma:rCron,familias:rFams,anual:rAnual,validacao:rVal,exemplos:rExem})[V.view]()}
+  ({dashboard:rDash,estudos:rList,editor:rEditor,config:rCfg,procedimento:rProc,cronograma:rCron,familias:rFams,anual:rAnual,validacao:rVal,exemplos:rExem,manual:rManual})[V.view]()}
 $$('.nav').forEach(n=>n.onclick=()=>n.dataset.new?openNew(n.dataset.new):go(n.dataset.v));
 
 
@@ -3127,6 +3128,68 @@ const hov=(e,el)=>{e.native.target.style.cursor=el.length?'pointer':'default'};
 const centerTxt=(v,l)=>({id:'ct',afterDraw(c){const{ctx,chartArea:a}=c;const x=(a.left+a.right)/2,y=(a.top+a.bottom)/2;ctx.save();ctx.textAlign='center';ctx.fillStyle=getComputedStyle(document.documentElement).getPropertyValue('--text').trim();ctx.font="700 27px 'Space Grotesk','Inter',sans-serif";ctx.fillText(v,x,y+4);ctx.font="600 11px 'Inter',sans-serif";ctx.fillStyle=getComputedStyle(document.documentElement).getPropertyValue('--muted').trim();ctx.fillText(l,x,y+22);ctx.restore()}});
 const refLines=(vals,axis='y',colors=['#1B7D25','#D0414B'],labels)=>({id:'rl'+vals.join(),afterDatasetsDraw(c){const{ctx,chartArea:a,scales}=c;const sc=scales[axis];vals.forEach((v,i)=>{if(!ok(v))return;const y=sc.getPixelForValue(v);if(y<a.top-1||y>a.bottom+1)return;ctx.save();ctx.strokeStyle=colors[i%colors.length];ctx.setLineDash([6,4]);ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(a.left,y);ctx.lineTo(a.right,y);ctx.stroke();if(labels){ctx.fillStyle=colors[i%colors.length];ctx.font='11px Segoe UI';ctx.fillText(labels[i],a.right-ctx.measureText(labels[i]).width-4,y-4)}ctx.restore()})}});
 const badge=s=>{const st=s.resultado?.status||'Incompleto';const ic={Aprovado:'fa-check',Condicional:'fa-exclamation',Reprovado:'fa-xmark',Incompleto:'fa-hourglass-half'}[st];return`<span class="badge b-${st}"><i class="fas ${ic}"></i>${st}</span>`};
+
+/* ---------------- MANUAL DE ESTUDOS ---------------- */
+function manTipos(){const c=S.cfg;return{
+ est:{faz:'Mostra se o instrumento continua medindo igual ao longo do tempo.',pq:'Detecta desgaste, deriva de temperatura e falta de manutenção antes que afetem a produção.',
+  qt:'1 peça padrão ou peça mestre, sempre a mesma · 20 subgrupos ou mais · 5 leituras por subgrupo (100 leituras) · 1 avaliador',
+  usar:'Peça ou padrão estável, identificado e guardado só para isso, com valor perto do meio da faixa usada.',
+  como:['Identifique a peça padrão e marque o ponto exato de medição.','Defina a frequência (ex.: 1 vez por semana).','Em cada data, meça a peça 5 vezes e lance um subgrupo, com data e hora.','Complete pelo menos 20 subgrupos e salve.'],
+  ok:'Nenhum ponto fora dos limites das cartas X̄ e R e nenhuma sequência de 7 pontos do mesmo lado.'},
+ bias:{faz:'Compara a média das leituras com o valor verdadeiro de um padrão (erro sistemático).',pq:'Mostra se o instrumento mede a mais ou a menos.',
+  qt:'1 referência com valor conhecido · mínimo 10 leituras (padrão do sistema: 15) · 1 avaliador',
+  usar:'Padrão calibrado, com certificado e valor perto do nominal da característica controlada.',
+  como:['Informe o valor do certificado como referência, além de LIE e LSE.','Zere o instrumento.','O mesmo avaliador mede o padrão 15 vezes, retirando e recolocando a cada leitura.','Lance as leituras e salve.'],
+  ok:`Zero dentro do intervalo de confiança e %Tendência abaixo de ${c.biasMax}%.`},
+ lin:{faz:'Verifica se o erro é o mesmo no começo, no meio e no fim da faixa.',pq:'Um instrumento pode acertar em 10 mm e errar em 140 mm.',
+  qt:'5 referências ou mais · mínimo 10 leituras em cada (50 leituras) · 1 avaliador',
+  usar:'5 padrões calibrados espalhados pela faixa usada, por exemplo perto de 10%, 30%, 50%, 70% e 90%.',
+  como:['Escolha os 5 padrões e anote o valor certificado de cada um.','Digite as referências na tabela do estudo.','Meça cada padrão 10 vezes ou mais, de preferência em ordem alternada.','Lance as leituras, informe LIE e LSE e salve.'],
+  ok:`A linha de tendência zero fica dentro das bandas de confiança, com %Linearidade e %Bias dentro de ${c.biasMax}%.`},
+ rr:{faz:'Separa quanto da variação vem do instrumento (repetitividade) e das pessoas (reprodutibilidade).',pq:'Confirma que o sistema de medição distingue peças diferentes e não confunde erro de medição com variação do processo.',
+  qt:'10 peças · 3 avaliadores · 3 medições de cada peça (90 leituras)',
+  usar:'10 peças reais de produção que representem a variação do processo: menores, centrais e maiores, de lotes e turnos diferentes. Não use padrões nem 10 peças iguais.',
+  como:['Numere as peças de 1 a 10 sem que os avaliadores vejam o número.','Marque o ponto de medição em cada peça.','O avaliador 1 mede as 10 em ordem aleatória; depois os avaliadores 2 e 3.','Repita a rodada mais duas vezes, mudando a ordem, sem mostrar resultados anteriores.','Lance os valores, informe LIE e LSE e salve.'],
+  ok:`%GRR até ${c.grrOk}% aprovado; até ${c.grrCond}% condicional; acima disso reprovado. ndc mínimo ${c.ndcMin}.`},
+ atr:{faz:'Avalia decisões de aprovado ou reprovado em calibradores passa/não passa, dispositivos e inspeção visual.',pq:'Reduz o risco de aprovar peça ruim ou de rejeitar peça boa.',
+  qt:'50 peças · 3 avaliadores · 3 avaliações de cada peça (450 decisões)',
+  usar:'Peças boas, ruins e no limite da especificação. A resposta correta de cada uma deve ser definida antes, por um método melhor (ex.: CMM).',
+  como:['Meça as 50 peças no método de referência e marque A (aceita) ou R (rejeitada).','Numere as peças sem mostrar a resposta.','Cada avaliador julga todas em ordem aleatória, 3 vezes.','Lance A ou R e salve.'],
+  ok:`Eficácia de ${c.effOk}% ou mais, perda até ${c.missOk}%, falso alarme até ${c.faOk}% e kappa de ${c.kappaOk} ou mais.`}}}
+const MAN_FAM={
+ PAQ:['Blocos padrão','Em 0–150 mm: 15, 45, 75, 105 e 135 mm','Peças usinadas com a cota que o paquímetro controla'],
+ MIC:['Blocos padrão','Em 0–25 mm: 2,5 · 7,5 · 12,5 · 17,5 · 22,5 mm','Peças com diâmetro ou espessura de tolerância apertada'],
+ REL:['Blocos padrão em suporte com mesa plana','5 pontos ao longo do curso do relógio','Peças montadas no dispositivo onde o relógio trabalha'],
+ ALT:['Blocos padrão sobre desempeno','Em 0–300 mm: 30, 90, 150, 210 e 270 mm','Peças com alturas e ressaltos'],
+ CMM:['Padrão certificado (Tetra, Ball Bar ou anel)','Comprimentos ou diâmetros certificados do padrão','10 peças medidas com o mesmo programa e fixação'],
+ ESP:['Blocos ou lâminas padrão de espessura','5 espessuras entre o mínimo e o máximo usados','Peças com a parede controlada, no ponto marcado'],
+ RUG:['Padrão de rugosidade certificado','Valor de Ra do padrão','Peças com superfícies de acabamentos diferentes'],
+ DUR:['Placas padrão de dureza','5 níveis de dureza, se houver placas','Amostras de materiais/lotes com durezas diferentes (ensaio marca a peça)'],
+ TOR:['Analisador de torque','Pontos a 20, 40, 60, 80 e 100% da capacidade','Juntas ou dispositivo de torque representativo'],
+ BAL:['Pesos padrão','Pontos a 10, 30, 50, 70 e 90% da capacidade','Peças com massas diferentes dentro do processo'],
+ TEM:['Termômetro padrão com banho ou forno estável','5 temperaturas na faixa usada no processo','Pontos de medição do processo, em condição estável'],
+ PRE:['Padrão de pressão ou vácuo calibrado','Pontos a 10, 30, 50, 70 e 90% da faixa','Pressões reais de trabalho'],
+ CALG:['Calibração do próprio calibrador ou padrão','Não se aplica: o estudo é feito com peças','50 peças boas, ruins e limítrofes'],
+ MET:['Escala ou bloco padrão','5 pontos na faixa usada','Peças com as cotas controladas'],
+ DIS:['Valores de referência medidos na CMM','Peças classificadas pela CMM','50 peças (passa/não passa) ou 10 peças (dispositivo com indicador)'],
+ ENS:['Padrão ou material de referência do fornecedor','Pontos de referência certificados na faixa usada','Corpos de prova do mesmo lote (ensaios destrutivos não repetem a mesma peça)']};
+const MAN_EXTRA={RUG:['bias'],TEM:['bias','lin'],PRE:['bias','lin'],CALG:['atr'],MET:['bias','lin']};
+function manEstudos(f){const set=new Set();PROG.filter(p=>PROC_FAM[p.k]?.cod===f.cod).forEach(p=>p.est.forEach(t=>set.add(t)));
+  const proc=set.size>0;if(!proc)(MAN_EXTRA[f.cod]||[]).forEach(t=>set.add(t));return{tipos:[...set],proc}}
+function rManual(){const T=manTipos(),sel=V.man||'est',t=T[sel];
+  const fams=(S.fams.length?S.fams:defaultFams()).slice().sort((a,b)=>a.cod.localeCompare(b.cod));
+  const h=x=>`<div style="font-weight:700;margin:14px 0 4px">${x}</div>`;
+  $('#main').innerHTML=`<div class="fade"><div class="top"><div><h1>Manual de estudos</h1><div class="sub">O que cada estudo faz, por que fazer, como executar e o que usar</div></div></div>
+   <div class="row" style="flex-wrap:wrap;gap:8px;margin-bottom:14px">${Object.keys(TYPES).map(k=>`<button class="btn ${k===sel?'pri':''}" onclick="V.man='${k}';rManual()"><i class="fas ${TYPES[k].ic}"></i>${TYPES[k].n}</button>`).join('')}</div>
+   <div class="card" style="margin-bottom:16px;line-height:1.7"><h3><i class="fas ${TYPES[sel].ic} c-brand"></i>${TYPES[sel].n}</h3>
+    ${h('O que faz')}<div>${t.faz}</div>${h('Por que fazer')}<div>${t.pq}</div>${h('Quantidade')}<div>${t.qt}</div>${h('Que peça ou referência usar')}<div>${t.usar}</div>
+    ${h('Como fazer')}<ol style="margin:0;padding-left:20px">${t.como.map(x=>`<li>${x}</li>`).join('')}</ol>${h('Quando é aprovado')}<div>${t.ok}</div></div>
+   <div class="card"><h3><i class="fas fa-layer-group c-brand"></i>${TYPES[sel].n}: o que usar em cada família</h3><div class="tw"><table class="t"><thead><tr><th>Família</th><th>Instrumentos cadastrados</th><th>O que usar neste estudo</th><th>Origem</th></tr></thead><tbody>${fams.map(f=>{
+     const e=manEstudos(f);if(sel==='est'){if(f.cod==='CALG'||f.cod==='DIS')return'';if(!e.tipos.includes('est'))e.proc=false}else if(!e.tipos.includes(sel))return'';const m=MAN_FAM[f.cod]||['Padrão calibrado','5 pontos na faixa usada','Peças reais do processo'];
+     const L=famCovList(f.id),ids=L.slice(0,6).map(x=>esc(x.codigo||x.descricao||'')).join(', ');
+     const usar=sel==='est'?`<b>Peça padrão:</b> ${m[0]}, um valor no meio da faixa`:sel==='rr'||sel==='atr'?`<b>Peças:</b> ${m[2]}`:sel==='lin'?`<b>Padrão:</b> ${m[0]}<br><b>Pontos:</b> ${m[1]}`:`<b>Padrão:</b> ${m[0]}`;
+     return`<tr><td><b>${esc(f.cod)}</b><div style="color:var(--muted);font-size:12px">${esc(f.nome)}</div></td><td>${L.length?ids+(L.length>6?` e mais ${L.length-6}`:''):'<span style="color:var(--muted)">nenhum vinculado</span>'}</td><td style="white-space:normal">${usar}</td><td>${e.proc?'Procedimento':'Sugestão'}</td></tr>`}).join('')||'<tr><td colspan="4">Nenhuma das suas famílias pede este estudo pelo procedimento. Use as orientações acima.</td></tr>'}</tbody></table></div>
+    <div class="legend" style="margin-top:8px">"Procedimento": o estudo está no plano do item 2.4. "Sugestão": família fora do plano; confirme com a metrologia. O padrão precisa ter certificado válido e incerteza bem menor que a resolução ou tolerância do instrumento.</div></div></div>`}
 
 /* ---------------- LISTA DE ESTUDOS ---------------- */
 const stOf=s=>s.resultado?.status||'Incompleto';
